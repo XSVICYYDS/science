@@ -201,3 +201,84 @@ body.wb-body {
     .wb-width { width: 70px; }
     .wb-exit { padding: 6px 10px; }
 }
+
+/* ===== 移动端适配（手机 / 小屏） ===== */
+@media (max-width: 768px) {
+    :root {
+        --wb-safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    html, body {
+        max-width: 100%;
+        -webkit-text-size-adjust: 100%;
+    }
+
+    .wb-header {
+        height: 56px;
+        padding: 0 10px;
+    }
+    .wb-brand { font-size: .95rem; }
+    .wb-save-state { display: none; }
+    .wb-exit {
+        min-height: 44px;
+        padding: 8px 12px;
+        font-size: .82rem;
+    }
+
+    .wb-toolbar {
+        left: 8px;
+        right: 8px;
+        bottom: calc(8px + var(--wb-safe-bottom));
+        transform: none;
+        max-width: none;
+        gap: 6px;
+        padding: 8px;
+    }
+    .wb-tool {
+        min-height: 44px;
+        padding: 8px 10px;
+        font-size: .82rem;
+    }
+    .wb-sep { display: none; }
+    .wb-color { width: 36px; height: 36px; }
+    .wb-width { width: 80px; }
+    .wb-width-value { min-width: 34px; font-size: .78rem; }
+
+    .wb-note {
+        max-width: min(280px, calc(100vw - 40px));
+        font-size: 13px;
+    }
+    .wb-empty {
+        width: calc(100% - 40px);
+        font-size: 1rem;
+        line-height: 1.6;
+        text-align: center;
+    }
+
+    .wb-note-editor {
+        left: 8px;
+        right: 8px;
+        width: auto;
+        flex-wrap: wrap;
+        gap: 6px;
+        padding: 8px;
+    }
+    .wb-note-editor input {
+        flex: 1 1 100%;
+        width: auto;
+        min-height: 44px;
+        font-size: 16px;
+    }
+    .wb-note-editor button {
+        flex: 1 1 calc(50% - 3px);
+        min-height: 44px;
+        font-size: .84rem;
+    }
+}
+
+@media (max-width: 480px) {
+    .wb-brand span:last-child { display: none; }
+    .wb-brand-icon { font-size: 1.4rem; }
+    .wb-tool { padding: 8px; font-size: .78rem; }
+    .wb-width { width: 64px; }
+}

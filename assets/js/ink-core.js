@@ -146,20 +146,30 @@
         if (length < .0001) return b;
         nx /= length;
         ny /= length;
+        // 限幅收紧到 1.35，避免急转弯出现尖锐尖角；配合法线重叠仍连续浓实。
         var dot = Math.max(.25, nx * b.x + ny * b.y);
-        var scale = Math.min(2, 1 / dot);
+        var scale = Math.min(1.35, 1 / dot);
         return { x: nx * scale, y: ny * scale };
     }
+
+    // 段间沿斜接截面法线微量重叠，消除相邻独立 fill 在共享截面处的抗锯齿白缝。
+    // 相邻段在同一共享点用完全相同的 miter 向量与宽度扩展，角点重合、只有纯重叠，
+    // 不会像沿切线外扩那样在转角处产生不对齐的楔形尖刺。重叠量随半径缩放，
+    // 既覆盖粗笔抗锯齿缝，又不破坏收尾 taper 的尖细末端。
+    var SEGMENT_OVERLAP = 1.1;
 
     function buildFillPath(from, to, startMiter, endMiter, startWidth, endWidth) {
         if (typeof Path2D === 'undefined' || !from || !to) return null;
         var r0 = Math.max(.4, startWidth / 2);
         var r1 = Math.max(.4, endWidth / 2);
+        var overlap = function (r) { return Math.min(SEGMENT_OVERLAP, r * .35); };
+        var rr0 = r0 + overlap(r0);
+        var rr1 = r1 + overlap(r1);
         var path = new Path2D();
-        path.moveTo(from.x + startMiter.x * r0, from.y + startMiter.y * r0);
-        path.lineTo(to.x + endMiter.x * r1, to.y + endMiter.y * r1);
-        path.lineTo(to.x - endMiter.x * r1, to.y - endMiter.y * r1);
-        path.lineTo(from.x - startMiter.x * r0, from.y - startMiter.y * r0);
+        path.moveTo(from.x + startMiter.x * rr0, from.y + startMiter.y * rr0);
+        path.lineTo(to.x + endMiter.x * rr1, to.y + endMiter.y * rr1);
+        path.lineTo(to.x - endMiter.x * rr1, to.y - endMiter.y * rr1);
+        path.lineTo(from.x - startMiter.x * rr0, from.y - startMiter.y * rr0);
         path.closePath();
         return path;
     }
@@ -188,8 +198,13 @@
 
     function pushSegment(stroke, pathData, p, extra) {
         extra = extra || {};
-        var startWidth = segmentWidth(stroke, isFinite(extra.startPressure) ? extra.startPressure : p);
-        var endWidth = segmentWidth(stroke, isFinite(extra.endPressure) ? extra.endPressure : p);
+        // taper 收尾段可用自定义宽度收束到 0，普通段仍走压感宽度曲线。
+        var startWidth = isFinite(extra.startWidth)
+            ? extra.startWidth
+            : segmentWidth(stroke, isFinite(extra.startPressure) ? extra.startPressure : p);
+        var endWidth = isFinite(extra.endWidth)
+            ? extra.endWidth
+            : segmentWidth(stroke, isFinite(extra.endPressure) ? extra.endPressure : p);
         var seg = {
             pathData: pathData,
             strokeWidth: segmentWidth(stroke, p),
@@ -291,6 +306,29 @@
             end.pressure,
             { outline: { from: stroke.renderedPoint, to: end }, startPressure: end.pressure, endPressure: end.pressure });
         stroke.newSegments.push(seg);
+
+        // 按末段方向预测一小段轨迹并让宽度平滑衰减到近 0，形成圆润尖端。
+        var dir = outlineDirection(before, end, null);
+        var baseWidth = segmentWidth(stroke, end.pressure);
+        var tailLen = Math.max(2, Math.min(10, baseWidth * .55));
+        var steps = 4;
+        var from = { x: end.x, y: end.y };
+        var widthAt = function (k) { return Math.max(.3, baseWidth * (.5 + .5 * Math.cos(k * Math.PI))); };
+        for (var i = 1; i <= steps; i++) {
+            var t = i / steps;
+            var to = { x: end.x + dir.x * tailLen * t, y: end.y + dir.y * tailLen * t };
+            var taperSeg = pushSegment(stroke,
+                'M ' + from.x + ' ' + from.y + ' L ' + to.x + ' ' + to.y,
+                end.pressure,
+                {
+                    outline: { from: from, to: to },
+                    startWidth: widthAt((i - 1) / steps),
+                    endWidth: widthAt(t),
+                    taper: true
+                });
+            stroke.newSegments.push(taperSeg);
+            from = to;
+        }
         resolvePendingOutlines(stroke, true);
         return stroke.newSegments;
     }

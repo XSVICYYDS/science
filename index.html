@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
 <title>中考复习 · 初中化学 · 初中物理 · 初中生物</title>
 
@@ -43,6 +43,7 @@
         <span class="chip" data-cat="bio">生物</span>
         <span class="chip" data-cat="notes">笔记</span>
         <span class="chip" data-cat="motivation">励志</span>
+        <span class="chip" data-cat="writing">范文</span>
     </div>
     <button class="lab-filter-btn" id="labFilterBtn" type="button" title="仅显示带实验解析的知识点">🔬 只看实验</button>
     <select class="sort-select" id="sortSelect">
@@ -65,6 +66,25 @@
             <h2>中考科学 · 刷题训练</h2>
             <p>共 <b id="quizTotal">2060</b> 道题目（必刷 1000 + 压轴 100 + 专项 500 + 地球与宇宙 100 + 模拟卷 360）· 支持顺序练习、随机练习、错题重做</p>
         </div>
+        <button class="quiz-search-open" id="quizSearchOpen" type="button" title="打开全题库搜索面板">🔍 搜索题目</button>
+    </div>
+
+    <!-- 全题库搜索面板 -->
+    <div class="qsearch-panel" id="qsearchPanel" role="dialog" aria-label="题目搜索" aria-hidden="true">
+        <div class="qsearch-head">
+            <h3>🔍 全题库搜索</h3>
+            <button class="qsearch-close" id="qsearchClose" type="button" title="关闭搜索">✕</button>
+        </div>
+        <div class="qsearch-bar">
+            <input type="search" class="qsearch-input" id="qsearchInput" placeholder="输入题干、考点、知识点或答案关键词…" autocomplete="off">
+            <button class="qsearch-clear" id="qsearchClear" type="button" title="清空搜索词">清空</button>
+        </div>
+        <div class="qsearch-meta">
+            <span id="qsearchCount">输入关键词开始搜索</span>
+            <span class="qsearch-tip">支持多关键词（空格分隔，全部命中）</span>
+        </div>
+        <div class="qsearch-chips" id="qsearchChips"></div>
+        <div class="qsearch-results" id="qsearchResults"></div>
     </div>
 
     <div class="quiz-daily-goal" id="quizDailyGoal">
@@ -92,6 +112,12 @@
             <button class="quiz-mode active" data-mode="sequence">📖 顺序练习</button>
             <button class="quiz-mode" data-mode="random">🔀 随机练习</button>
             <button class="quiz-mode" data-mode="wrong">⭐ 错题重做 <span class="quiz-wrong-count" id="quizWrongCount">0</span></button>
+        </div>
+        <div class="qno-jump-bar">
+            <label for="qnoJumpInput">题号跳转</label>
+            <input type="text" id="qnoJumpInput" inputmode="numeric" placeholder="输入题号 1000–9999" maxlength="4">
+            <button class="qno-jump-btn" id="qnoJumpBtn" type="button">跳转</button>
+            <span class="qno-jump-msg" id="qnoJumpMsg" role="status" aria-live="polite"></span>
         </div>
         <div class="quiz-filters">
             <select class="quiz-select" id="quizSection" title="按板块筛选">
@@ -122,6 +148,7 @@
                 <option value="力学专项100题">力学专项100题</option>
                 <option value="地球与宇宙专项100题">地球与宇宙专项</option>
                 <option value="中考科学模拟卷">中考科学模拟卷(10套)</option>
+                <option value="电学综合题">电学综合题(修正版)</option>
             </select>
             <select class="quiz-select" id="quizDifficulty" title="按难度筛选">
                 <option value="all">全部难度</option>
