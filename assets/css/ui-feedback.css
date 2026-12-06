@@ -1,0 +1,71 @@
+/* ===== 统一通知 Toast（操作反馈，替代原生 alert） ===== */
+.zk-toast {
+    position: fixed;
+    left: 50%;
+    bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+    z-index: 10000;
+    max-width: min(88vw, 520px);
+    padding: 11px 20px;
+    border-radius: 10px;
+    background: rgba(15, 23, 42, .94);
+    color: #fff;
+    font-size: .9rem;
+    line-height: 1.5;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, .24);
+    opacity: 0;
+    visibility: hidden;
+    transform: translate(-50%, 14px);
+    transition: opacity .22s ease, transform .22s ease, visibility .22s ease;
+    pointer-events: none;
+    text-align: center;
+}
+.zk-toast.show { opacity: 1; visibility: visible; transform: translate(-50%, 0); }
+.zk-toast-success { background: rgba(5, 150, 105, .96); }
+.zk-toast-warn { background: rgba(217, 119, 6, .96); }
+.zk-toast-error { background: rgba(220, 38, 38, .96); }
+
+/* ===== 轻量确认框（替代 window.confirm） ===== */
+.zk-modal-mask {
+    position: fixed;
+    inset: 0;
+    z-index: 10001;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 20px;
+    background: rgba(15, 23, 42, .46);
+    opacity: 0;
+    visibility: hidden;
+    transition: opacity .2s ease, visibility .2s ease;
+}
+.zk-modal-mask.show { opacity: 1; visibility: visible; }
+.zk-modal {
+    width: 100%;
+    max-width: 380px;
+    padding: 22px 24px 18px;
+    background: #fff;
+    border-radius: 14px;
+    box-shadow: 0 10px 30px rgba(0, 0, 0, .18);
+    transform: translateY(8px) scale(.98);
+    transition: transform .2s ease;
+}
+.zk-modal-mask.show .zk-modal { transform: translateY(0) scale(1); }
+.zk-modal-title { font-size: 1rem; font-weight: 700; color: #1e293b; margin-bottom: 8px; }
+.zk-modal-body { font-size: .88rem; color: #64748b; line-height: 1.65; }
+.zk-modal-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+.zk-modal-btn {
+    min-width: 76px;
+    padding: 8px 16px;
+    border: 1px solid #e2e8f0;
+    border-radius: 8px;
+    background: #fff;
+    color: #1e293b;
+    font-size: .86rem;
+    cursor: pointer;
+    transition: all .2s ease;
+}
+.zk-modal-btn:hover { border-color: #6366f1; color: #4f46e5; }
+.zk-modal-btn.danger { background: #ef4444; border-color: #ef4444; color: #fff; }
+.zk-modal-btn.danger:hover { filter: brightness(.94); color: #fff; }
+.zk-modal-btn.primary { background: #4f46e5; border-color: #4f46e5; color: #fff; }
+.zk-modal-btn.primary:hover { filter: brightness(1.08); color: #fff; }

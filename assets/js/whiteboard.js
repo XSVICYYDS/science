@@ -340,12 +340,15 @@
     document.getElementById('wbUndo').addEventListener('click', undo);
     document.getElementById('wbClear').addEventListener('click', function () {
         if (!WB.strokes.length && !WB.notes.length) return;
-        if (!window.confirm('确定清空白板吗？（仅清除白板，不影响文章批注）')) return;
-        WB.strokes = [];
-        WB.notes = [];
-        WB.history = [];
-        redraw();
-        save();
+        window.zkConfirm('白板内容将被清空（不影响文章批注），可通过撤销恢复一次。', '清空白板', true).then(function (ok) {
+            if (!ok) return;
+            WB.strokes = [];
+            WB.notes = [];
+            WB.history = [];
+            redraw();
+            save();
+            window.zkToast('白板已清空', 'success');
+        });
     });
 
     function undo() {

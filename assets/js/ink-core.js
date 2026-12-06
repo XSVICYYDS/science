@@ -41,6 +41,11 @@
         return Math.max(min, Math.min(max, value));
     }
 
+    /** 二维长度：坐标范围内与 Math.hypot 数值等价，省去可变参数归一化开销 */
+    function inkLength(dx, dy) {
+        return Math.sqrt(dx * dx + dy * dy);
+    }
+
     /** 速度自适应坐标低通 + 短时预测，和主批注系统共用同一套参数 */
     function smoothSample(sample, stroke) {
         var raw = { x: sample.clientX, y: sample.clientY };
@@ -54,7 +59,7 @@
 
         var rawDx = raw.x - previous.x;
         var rawDy = raw.y - previous.y;
-        var rawDistance = Math.hypot(rawDx, rawDy);
+        var rawDistance = inkLength(rawDx, rawDy);
         if (rawDistance < SAMPLE_MIN_DISTANCE) return null;
 
         var rawSpeed = rawDistance / dt;
@@ -62,7 +67,7 @@
 
         var predictedDx = (stroke.smoothVx || 0) * dt;
         var predictedDy = (stroke.smoothVy || 0) * dt;
-        var predictedLength = Math.hypot(predictedDx, predictedDy);
+        var predictedLength = inkLength(predictedDx, predictedDy);
         var maxPrediction = rawDistance * .6;
         if (predictedLength > maxPrediction) {
             var scale = maxPrediction / predictedLength;
@@ -128,7 +133,7 @@
     function outlineDirection(from, to, fallback) {
         var dx = to.x - from.x;
         var dy = to.y - from.y;
-        var length = Math.hypot(dx, dy);
+        var length = inkLength(dx, dy);
         if (!isFinite(length) || length < .0001) return fallback || { x: 1, y: 0 };
         return { x: dx / length, y: dy / length };
     }
@@ -142,7 +147,7 @@
         var b = outlineNormal(nextDir);
         var nx = a.x + b.x;
         var ny = a.y + b.y;
-        var length = Math.hypot(nx, ny);
+        var length = inkLength(nx, ny);
         if (length < .0001) return b;
         nx /= length;
         ny /= length;
@@ -211,13 +216,14 @@
             fillPath: null,
             outline: null,
             outlineInfo: null,
-            path: typeof Path2D !== 'undefined' ? new Path2D(pathData) : null
+            // 惰性创建：填充轮廓段不参与描边，其余在 renderSegment 按需构造。
+            path: null
         };
         if (extra.born) seg.born = extra.born;
         stroke.segments.push(seg);
         if (extra.outline) {
             var dir = outlineDirection(extra.outline.from, extra.outline.to, stroke.lastOutlineDir);
-            if (Math.hypot(extra.outline.to.x - extra.outline.from.x,
+            if (inkLength(extra.outline.to.x - extra.outline.from.x,
                 extra.outline.to.y - extra.outline.from.y) >= .0001) {
                 seg.outlineInfo = {
                     from: extra.outline.from,
@@ -292,7 +298,7 @@
         if (!stroke || !stroke.hasMoved) return stroke.newSegments;
         var end = stroke.lastPoint;
         var before = stroke.points[stroke.points.length - 2] || end;
-        if (Math.hypot(end.x - stroke.renderedPoint.x, end.y - stroke.renderedPoint.y) < .25) {
+        if (inkLength(end.x - stroke.renderedPoint.x, end.y - stroke.renderedPoint.y) < .25) {
             resolvePendingOutlines(stroke, true);
             return stroke.newSegments;
         }
@@ -343,6 +349,8 @@
         }
         ctx.strokeStyle = color;
         ctx.lineWidth = seg.strokeWidth;
+        // 惰性构造：描边路径仅在真正需要描边时才分配。
+        if (!seg.path && typeof Path2D !== 'undefined') seg.path = new Path2D(seg.pathData);
         if (seg.path) ctx.stroke(seg.path);
     }
 
@@ -383,14 +391,14 @@
         var tol = tolerance || 12;
         var pts = stroke.points;
         if (!pts.length) return false;
-        if (pts.length === 1) return Math.hypot(pts[0].x - x, pts[0].y - y) <= tol + stroke.width / 2;
+        if (pts.length === 1) return inkLength(pts[0].x - x, pts[0].y - y) <= tol + stroke.width / 2;
         for (var i = 0; i < pts.length - 1; i++) {
             var ax = pts[i].x, ay = pts[i].y, bx = pts[i + 1].x, by = pts[i + 1].y;
             var dx = bx - ax, dy = by - ay;
             var len2 = dx * dx + dy * dy;
             var t = len2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2)) : 0;
             var px = ax + t * dx, py = ay + t * dy;
-            if (Math.hypot(x - px, y - py) <= tol + stroke.width / 2) return true;
+            if (inkLength(x - px, y - py) <= tol + stroke.width / 2) return true;
         }
         return false;
     }

@@ -1,0 +1,49 @@
+{
+  "generatedAt": "2026-12-06T12:40:55",
+  "dryRun": false,
+  "mapping": "new_gnoNum = old_gno - 1001; gno = four-digit zero-padded string",
+  "before": {
+    "count": 2061,
+    "gnoMin": 1001,
+    "gnoMax": 3061,
+    "sample": [
+      1001,
+      1002,
+      3061
+    ]
+  },
+  "after": {
+    "count": 2061,
+    "gnoMin": 0,
+    "gnoMax": 2060,
+    "sample": [
+      "0000",
+      "0001",
+      "2060"
+    ]
+  },
+  "relationCheck": {
+    "checkedFields": [
+      "a",
+      "an",
+      "c",
+      "d",
+      "id",
+      "im",
+      "n",
+      "o",
+      "p",
+      "s",
+      "src",
+      "st",
+      "t",
+      "tn",
+      "tp",
+      "ty"
+    ],
+    "issues": [],
+    "passed": true
+  },
+  "anomalies": [],
+  "result": "PASS"
+}
