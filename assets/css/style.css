@@ -244,6 +244,24 @@ body {
     transform: translateY(-1px);
 }
 
+/* 正文渐进加载：首批先显示，滚动到底部再追加下一批 */
+.content-load-more {
+    display: block;
+    width: min(100%, 420px);
+    margin: 8px auto 24px;
+    padding: 13px 18px;
+    border: 1px solid var(--primary-light, #a5b4fc);
+    border-radius: 10px;
+    background: linear-gradient(135deg, rgba(99, 102, 241, .08), rgba(16, 185, 129, .06));
+    color: var(--primary-dark, #3730a3);
+    font-size: .88rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: var(--transition);
+}
+.content-load-more:hover { background: var(--primary, #4f46e5); color: #fff; box-shadow: var(--shadow-md); }
+.content-load-end { text-align: center; padding: 10px 0 28px; color: var(--text-lighter, #94a3b8); font-size: .82rem; }
+
 .content-item.cat-chem { border-left-color: var(--chem-color); }
 .content-item.cat-phys { border-left-color: var(--phys-color); }
 .content-item.cat-metal { border-left-color: var(--metal-color); }
@@ -617,6 +635,42 @@ a.quiz-nav-btn.wb-entry {
 }
 .quiz-select:focus, .quiz-search:focus { border-color: var(--primary); }
 .quiz-search { flex: 1; min-width: 160px; }
+
+/* ===== 多选下拉（下拉式列表 + 复选框，可同时勾多个） ===== */
+.quiz-select.ms-source { display: none; }
+.ms-dropdown { position: relative; }
+.ms-trigger {
+    display: inline-flex; align-items: center; justify-content: space-between; gap: 8px;
+    height: 34px; min-width: 110px; max-width: 210px; padding: 0 10px;
+    border: 1.5px solid var(--border); border-radius: var(--radius-sm);
+    background: #fff; color: var(--text); font-size: .8rem; cursor: pointer;
+    transition: var(--transition); outline: none;
+}
+.ms-trigger:hover { border-color: var(--primary-light); }
+.ms-trigger[aria-expanded="true"] { border-color: var(--primary); box-shadow: 0 0 0 3px rgba(99,102,241,.12); }
+.ms-trigger .ui-icon { width: 14px; height: 14px; flex: 0 0 14px; color: var(--text-light); transition: transform .18s; }
+.ms-trigger[aria-expanded="true"] .ui-icon { transform: rotate(180deg); }
+.ms-trigger-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ms-panel {
+    position: absolute; top: calc(100% + 6px); left: 0; z-index: 500;
+    min-width: 190px; max-width: 260px; max-height: 300px; overflow: auto;
+    padding: 6px; border: 1px solid var(--border); border-radius: 10px;
+    background: #fff; box-shadow: 0 12px 32px rgba(15,23,42,.16);
+}
+.ms-panel[hidden] { display: none; }
+.ms-panel-tools { display: flex; gap: 6px; padding: 2px 4px 8px; border-bottom: 1px solid var(--border); margin-bottom: 4px; }
+.ms-panel-tools button {
+    flex: 1; padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px;
+    background: var(--bg); color: var(--text-light); font-size: .76rem; cursor: pointer;
+    white-space: nowrap;
+}
+.ms-panel-tools button:hover { color: var(--primary); border-color: var(--primary-light); }
+.ms-opt {
+    display: flex; align-items: center; gap: 9px; padding: 7px 8px; border-radius: 6px;
+    font-size: .84rem; color: var(--text); cursor: pointer;
+}
+.ms-opt:hover { background: var(--primary-bg); }
+.ms-opt input[type="checkbox"] { width: 15px; height: 15px; accent-color: var(--primary); cursor: pointer; flex: 0 0 15px; }
 
 /* ===== 全题库搜索面板 ===== */
 .quiz-search-open {
@@ -1211,7 +1265,8 @@ a.quiz-nav-btn.wb-entry {
     position: fixed;
     inset: 0;
     background: rgba(15, 23, 42, .92);
-    z-index: 2000;
+    /* 需高于详情弹窗（10000），否则弹窗内点开大图会被遮住 */
+    z-index: 10050;
     display: none;
     align-items: center;
     justify-content: center;

@@ -78,9 +78,19 @@
             }
             // 进入刷题后再次套用当前学科筛选，防止 qbToggleMode 内部重建重置下拉框
             applySubjectFilter('quiz');
-        } else if (quizPanel) {
-            // 离开刷题时仅隐藏面板，不调用 qbToggleMode 退出（避免 renderContent 覆盖视图）
-            quizPanel.style.display = 'none';
+        } else {
+            if (quizPanel) {
+                // 离开刷题时只移除 active 类，由 CSS 默认规则隐藏面板。
+                // 不能写 inline display:none：它会覆盖 qbToggleMode / qbJumpToNo
+                // 通过 active 类重新显示面板的逻辑，导致题号跳转后刷题区仍为空白。
+                quizPanel.classList.remove('active');
+                quizPanel.style.display = '';
+            }
+            // 同步右上角按钮状态：离开刷题后恢复显示「刷题」，避免停留在「返回复习」
+            var navBtn = $('quizNavBtn');
+            var navLabel = $('quizNavLabel');
+            if (navBtn) navBtn.classList.remove('active');
+            if (navLabel) navLabel.textContent = '刷题';
         }
         // 内容区（复习知识列表）只在 review / preview 视图显示
         var searchSection = document.querySelector('.search-section');
@@ -104,6 +114,16 @@
         if (contentArea) contentArea.style.display = showContent ? '' : 'none';
         if (legendBar) legendBar.style.display = showContent ? '' : 'none';
 
+        // 刷题 / 测试依赖延迟加载的题库：触发加载，就绪后按当前视图重建列表与配置
+        if (view === 'quiz' || view === 'test') {
+            if (typeof global.zkLoadQuestions === 'function') {
+                global.zkLoadQuestions().then(function () {
+                    if (currentView !== view) return; // 用户已切走则不再改动界面
+                    applySubjectFilter(view);
+                    if (view === 'test') renderTestConfig();
+                });
+            }
+        }
         if (view === 'material') renderDownloads();
         if (view === 'mine') renderMine();
         if (view === 'score') renderScore();
@@ -160,7 +180,8 @@
         var s = item.s || item.cat || '';
         // 现有知识点分类：chem/phys/metal/bio/notes/motivation/writing → 映射到新学科体系
         if (s === 'phys' || s === '物理' || s === 'chem' || s === '化学' || s === 'metal' || s === 'bio' || s === '生物') return '科学';
-        if (s === 'notes') return '语文';
+        // 科学笔记（化学基础 / 物理与化学综合）属于科学，不是语文
+        if (s === 'notes') return '科学';
         if (s === 'motivation' || s === 'writing') return '语文';
         return '科学';
     }
@@ -180,15 +201,19 @@
             if (sel) {
                 var values = [];
                 for (var oi = 0; oi < sel.options.length; oi++) values.push(sel.options[oi].value);
-                if (bankIsScience) sel.value = 'all';
-                else if (values.indexOf(subject) >= 0) sel.value = subject;
+                var chosen;
+                if (bankIsScience) chosen = 'all';
+                else if (values.indexOf(subject) >= 0) chosen = subject;
                 else {
-                    sel.value = 'all';
+                    chosen = 'all';
                     if (!warnedScienceOnly) {
                         warnedScienceOnly = true;
                         toast('当前题库仅包含科学学科题目，已为你显示全部题目', 'info', 3600);
                     }
                 }
+                sel.value = chosen;
+                // 同步多选组件状态（若有），避免 select.value 与勾选框不一致
+                if (typeof global.zkSetMultiSelect === 'function') global.zkSetMultiSelect('quizSection', chosen);
                 if (typeof global.qbBuildList === 'function') global.qbBuildList();
             }
             if (countEl) {
@@ -210,46 +235,243 @@
     var warnedScienceOnly = false;
 
     /* ---------- 3. 学习：预习 / 复习 知识列表 ---------- */
+    var LIST_PAGE = 60;
+    var listCache = {}; // view -> { key, host, items, shown }
+    function cardHtml(it) {
+        var snippet = String(it.body || '').replace(/<[^>]+>/g, '').slice(0, 90);
+        return '<article class="mod-card" data-kid="' + escapeHtml(String(it.id)) + '" role="button" tabindex="0" title="点击查看详情">' +
+            '<h3>' + escapeHtml(it.title || '未命名') + '</h3>' +
+            '<p>' + escapeHtml(snippet) + '…</p>' +
+            '<div class="mod-card-meta">' + escapeHtml(subjectOfItem(it)) + ' · ' + escapeHtml(it.type || '') +
+            '<span class="mod-card-more">查看详情 →</span></div></article>';
+    }
+    function paintList(view) {
+        var c = listCache[view];
+        if (!c || c.empty) return;
+        c.host.innerHTML = c.items.slice(0, c.shown).map(cardHtml).join('') +
+            (c.shown < c.items.length
+                ? '<div class="mod-load-more-wrap"><button class="mod-btn primary" data-load-more="1" type="button">加载更多（剩余 ' + (c.items.length - c.shown) + ' 条）</button></div>'
+                : '<div class="mod-load-end">已显示全部 ' + c.items.length + ' 条</div>');
+    }
+    function bindListEvents(view, host) {
+        if (host.dataset.bound) return;
+        host.onclick = function (e) {
+            var btn = e.target.closest('[data-load-more]');
+            if (btn) {
+                var c = listCache[view];
+                if (c && !c.empty) { c.shown = Math.min(c.items.length, c.shown + LIST_PAGE); paintList(view); }
+                return;
+            }
+            var card = e.target.closest('[data-kid]');
+            if (card) openKnowledgeDetail(card.getAttribute('data-kid'));
+        };
+        host.onkeydown = function (e) {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            var card = e.target.closest ? e.target.closest('[data-kid]') : null;
+            if (card) { e.preventDefault(); openKnowledgeDetail(card.getAttribute('data-kid')); }
+        };
+        host.dataset.bound = '1';
+    }
     function renderKnowledgeList(view, items) {
         var host = $(view === 'preview' ? 'previewList' : 'reviewList');
         if (!host) return;
+        bindListEvents(view, host); // 事件委托只绑定一次
         var subject = subjectState[view] || 'all';
         if (!items) {
             items = (global.zkData || []).filter(function (it) { return subject === 'all' || subjectOfItem(it) === subject; });
         }
+        var cacheKey = subject + '|' + items.length;
+        var cached = listCache[view];
+        // 视图往返时若学科与数据未变，直接复用已构建的 DOM，避免每次重建 60 张卡片
+        if (cached && cached.key === cacheKey && !cached.empty && cached.host === host && host.children.length) return;
         if (!items.length) {
             host.innerHTML = '<div class="mod-empty"><b>' + escapeHtml(subject === 'all' ? '暂无内容' : subject + ' 学科暂无内容') + '</b>' +
                 '<p>可切换到「全部」或「科学」查看现有知识点。</p></div>';
+            listCache[view] = { key: cacheKey, empty: true };
             return;
         }
-        var PAGE = 60;
-        var shown = Math.min(items.length, PAGE);
-        function cardHtml(it) {
-            var snippet = String(it.body || '').replace(/<[^>]+>/g, '').slice(0, 90);
-            return '<article class="mod-card"><h3>' + escapeHtml(it.title || '未命名') + '</h3>' +
-                '<p>' + escapeHtml(snippet) + '…</p>' +
-                '<div class="mod-card-meta">' + escapeHtml(subjectOfItem(it)) + ' · ' + escapeHtml(it.type || '') + '</div></article>';
-        }
-        function paint(n) {
-            shown = Math.min(items.length, n);
-            host.innerHTML = items.slice(0, shown).map(cardHtml).join('') +
-                (shown < items.length
-                    ? '<div class="mod-load-more-wrap"><button class="mod-btn primary" data-load-more="1" type="button">加载更多（剩余 ' + (items.length - shown) + ' 条）</button></div>'
-                    : '<div class="mod-load-end">已显示全部 ' + items.length + ' 条</div>');
-        }
-        paint(shown);
-        // 事件委托，避免重复绑定
-        host.onclick = function (e) {
-            var btn = e.target.closest('[data-load-more]');
-            if (btn) paint(shown + PAGE);
-        };
+        listCache[view] = { key: cacheKey, host: host, items: items, shown: Math.min(items.length, LIST_PAGE) };
+        paintList(view);
+    }
+
+    // 知识点完整详情：复用 app.js 的 renderItem，与复习正文区保持同一套渲染与公式处理
+    function openKnowledgeDetail(id) {
+        var item = null;
+        (global.zkData || []).forEach(function (x) { if (String(x.id) === String(id)) item = x; });
+        if (!item) { toast('未找到对应知识点', 'warn'); return; }
+        var html = (typeof global.renderItem === 'function')
+            ? global.renderItem(item, '')
+            : '<article class="content-item"><div class="item-body">' +
+              escapeHtml(String(item.body || '').replace(/<[^>]+>/g, '')) + '</div></article>';
+        var closePanel = global.zkPanel(item.title, html, { tip: '按 Esc 或点击空白处关闭 · 图片可点击放大' });
+        requestAnimationFrame(function () {
+            var host = document.querySelector('.zk-panel-body');
+            if (!host) return;
+            // 弹窗内的推荐习题不在 contentArea 内，原有事件委托不生效，
+            // 这里显式处理：关闭弹窗 → 切到刷题视图 → 定位到目标题号。
+            host.addEventListener('click', function (e) {
+                var rec = e.target.closest('.qb-rec-item');
+                if (!rec) return;
+                var gno = rec.getAttribute('data-gno');
+                closePanel();
+                if (typeof global.qbJumpToNo === 'function' && gno) {
+                    switchView('quiz');
+                    global.qbJumpToNo(gno);
+                }
+            });
+            host.addEventListener('keydown', function (e) {
+                if (e.key !== 'Enter' && e.key !== ' ') return;
+                var rec = e.target.closest ? e.target.closest('.qb-rec-item') : null;
+                if (rec) { e.preventDefault(); rec.click(); }
+            });
+            if (typeof global.qbPlainToLatex === 'function') {
+                host.querySelectorAll('.formula').forEach(function (span) {
+                    var raw = (span.textContent || '').trim();
+                    if (raw) span.innerHTML = '$' + global.qbPlainToLatex(raw) + '$';
+                });
+            }
+            if (typeof global.qbRenderMathInContainer === 'function') global.qbRenderMathInContainer(host);
+        });
     }
     function escapeHtml(s) {
         return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
 
     /* ---------- 4. 学习：测试（真实作答 → 真实成绩） ---------- */
-    var testState = null; // { picked: [], marks: { idx: {correct, chosen} }, submitted: bool }
+    var testState = null; // { picked: [], marks: { idx: {correct, chosen} }, submitted: bool, paper: null }
+
+    // ===== 智能组卷 =====
+    // 题型标准分值：以 3 分（填空）与 4 分（选择）互质配对作为精确调节项，
+    // 保证 100 / 120 / 160 分都能恰好凑满。
+    var PAPER_TYPE_SCORE = {
+        '选择题': 4, '填空题': 3, '实验探究题': 6,
+        '作图题': 4, '解答题': 8, '综合题': 10, '压轴题': 12
+    };
+    var PAPER_TYPE_WEIGHT = {
+        '选择题': .38, '填空题': .24, '实验探究题': .20,
+        '解答题': .10, '作图题': .03, '综合题': .04, '压轴题': .01
+    };
+    // 按目标分算出各题型的题数，使总分精确等于目标分
+    function paperQuota(total) {
+        var types = Object.keys(PAPER_TYPE_SCORE);
+        var fixedTypes = ['实验探究题', '作图题', '解答题', '综合题', '压轴题'];
+        var n = {};
+        fixedTypes.forEach(function (t) {
+            var base = Math.floor(total * PAPER_TYPE_WEIGHT[t] / PAPER_TYPE_SCORE[t]);
+            n[t] = (t === '综合题' || t === '压轴题') ? Math.max(0, base) : Math.max(1, base);
+        });
+        var fixedSum = fixedTypes.reduce(function (a, t) { return a + n[t] * PAPER_TYPE_SCORE[t]; }, 0);
+        var rem = total - fixedSum;
+        if (rem < 0) {
+            var over = -rem;
+            ['综合题', '压轴题', '解答题', '实验探究题', '作图题'].forEach(function (t) {
+                while (over >= PAPER_TYPE_SCORE[t] && n[t] > 0) { n[t]--; over -= PAPER_TYPE_SCORE[t]; }
+            });
+            rem = total - fixedTypes.reduce(function (a, t) { return a + n[t] * PAPER_TYPE_SCORE[t]; }, 0);
+        }
+        // 3a(填空) + 4b(选择) 精确凑 rem，取与权重偏差最小的解
+        var targetFill = total * PAPER_TYPE_WEIGHT['填空题'] / 3;
+        var targetSel = total * PAPER_TYPE_WEIGHT['选择题'] / 4;
+        var best = null, bestCost = Infinity;
+        for (var a = 0; a <= Math.ceil(rem / 3); a++) {
+            var left = rem - 3 * a;
+            if (left < 0 || left % 4 !== 0) continue;
+            var b = left / 4;
+            var cost = Math.pow(a - targetFill, 2) + Math.pow(b - targetSel, 2);
+            if (cost < bestCost) { bestCost = cost; best = { fill: a, sel: b }; }
+        }
+        if (!best) return null;
+        n['填空题'] = best.fill;
+        n['选择题'] = best.sel;
+        var sum = types.reduce(function (a, t) { return a + n[t] * PAPER_TYPE_SCORE[t]; }, 0);
+        return { quota: n, total: sum, count: types.reduce(function (a, t) { return a + n[t]; }, 0) };
+    }
+
+    function shuffle(arr) {
+        var a = arr.slice();
+        for (var i = a.length - 1; i > 0; i--) {
+            var j = Math.floor(Math.random() * (i + 1));
+            var tmp = a[i]; a[i] = a[j]; a[j] = tmp;
+        }
+        return a;
+    }
+    function difficultyRank(d) { return d === '易' ? 0 : (d === '中' ? 1 : 2); }
+    // 按难度倾向从题型池中抽题：均衡=打乱全取前 N；偏基础/偏提高=按难度分层
+    function pickByBias(pool, count, bias) {
+        if (pool.length <= count) return shuffle(pool);
+        if (bias === 'balanced') {
+            // 均衡：易 50% / 中 35% / 难 15%
+            var want = { '易': Math.round(count * .5), '中': Math.round(count * .35), '难': 0 };
+            want['难'] = count - want['易'] - want['中'];
+            var picked = [];
+            Object.keys(want).forEach(function (d) {
+                var sub = shuffle(pool.filter(function (q) { return q.d === d; }));
+                picked = picked.concat(sub.slice(0, Math.max(0, want[d])));
+            });
+            // 若某难度不足，用剩余题目补齐
+            if (picked.length < count) {
+                var used = {}; picked.forEach(function (q) { used[q.id] = 1; });
+                var rest = shuffle(pool.filter(function (q) { return !used[q.id]; }));
+                picked = picked.concat(rest.slice(0, count - picked.length));
+            }
+            return shuffle(picked).slice(0, count);
+        }
+        var sorted = pool.slice().sort(function (x, y) {
+            var dx = difficultyRank(x.d), dy = difficultyRank(y.d);
+            if (dx === dy) return Math.random() - .5;
+            return bias === 'easy' ? dx - dy : dy - dx;
+        });
+        return sorted.slice(0, count);
+    }
+
+    function generatePaper() {
+        var total = parseInt(($('paperTotal') || {}).value, 10) || 160;
+        var bias = ($('paperBias') || {}).value || 'balanced';
+        var bp = paperQuota(total);
+        if (!bp) { toast('组卷失败：分值配置异常', 'warn'); return; }
+        var pool = testPool();
+        if (!pool.length) { toast('当前学科暂无可组卷题目，请切换到「科学」或「全部学科」', 'warn'); return; }
+        var byType = {};
+        Object.keys(PAPER_TYPE_SCORE).forEach(function (t) {
+            byType[t] = pool.filter(function (q) { return q.ty === t; });
+        });
+        var picked = [];
+        var actual = {};
+        Object.keys(bp.quota).forEach(function (t) {
+            var need = bp.quota[t];
+            if (!need) { actual[t] = 0; return; }
+            var got = pickByBias(byType[t], need, bias);
+            actual[t] = got.length;
+            picked = picked.concat(got);
+        });
+        // 若某题型数量不足导致总分缩水，提示并按实际组卷（不伪造分值）
+        var realTotal = Object.keys(actual).reduce(function (a, t) {
+            return a + actual[t] * PAPER_TYPE_SCORE[t];
+        }, 0);
+        picked = shuffle(picked);
+        testState = {
+            picked: picked, marks: {}, submitted: false,
+            paper: { total: total, realTotal: realTotal, points: PAPER_TYPE_SCORE, quota: bp.quota, actual: actual }
+        };
+        renderTestQuestions();
+        // 试卷蓝图
+        var blueprint = $('paperBlueprint');
+        if (blueprint) {
+            blueprint.hidden = false;
+            var items = Object.keys(bp.quota).filter(function (t) { return bp.quota[t] > 0; }).map(function (t) {
+                return '<span class="paper-bp-item">' + escapeHtml(t) + ' <b>' + actual[t] + ' 题 × ' + PAPER_TYPE_SCORE[t] + ' 分</b></span>';
+            }).join('');
+            var shortfall = realTotal < total;
+            blueprint.innerHTML = '<h4><svg class="ui-icon" aria-hidden="true"><use href="#i-grid"></use></svg> ' + total + ' 分标准卷 · 共 ' + picked.length + ' 题</h4>' +
+                '<div class="paper-bp-items">' + items + '</div>' +
+                '<div class="paper-bp-total">按题型标准分值计分，满分 ' + total + ' 分' +
+                (shortfall ? ' · <span style="color:#b45309">该题型的题量不足，实际卷面满分 ' + realTotal + ' 分</span>' : '') + '</div>';
+        }
+        var ptip = $('paperTip');
+        if (ptip) ptip.textContent = '已生成 ' + picked.length + ' 题';
+        var area = $('testArea');
+        if (area) area.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
 
     function testPool() {
         var subject = subjectState.test || 'all';
@@ -287,10 +509,12 @@
                 '<button class="mod-btn tiny" type="button" data-self="1" data-idx="' + i + '">答对</button>' +
                 '<button class="mod-btn tiny" type="button" data-self="0" data-idx="' + i + '">答错</button></div>';
         }
+        var pts = (testState.paper && testState.paper.points[q.ty]) || 0;
         return '<article class="test-q" data-idx="' + i + '" data-no="' + escapeHtml(q.gno) + '">' +
             '<div class="test-q-head">' +
                 '<span class="test-q-no">第 ' + (i + 1) + ' 题</span>' +
                 '<span class="test-q-tag">#' + escapeHtml(q.gno) + ' · ' + escapeHtml(q.ty || '') + ' · ' + escapeHtml(q.d || '') + '</span>' +
+                (pts ? '<span class="test-q-points">' + pts + ' 分</span>' : '') +
                 '<span class="test-q-mark" id="testMark' + i + '"></span>' +
             '</div>' +
             '<div class="test-q-stem">' + escapeHtml(String(q.st || '')) + '</div>' + body +
@@ -349,13 +573,30 @@
         el.classList.toggle('done', done === testState.picked.length);
     }
 
+    // 模式切换：自由抽题 / 智能组卷
+    document.querySelectorAll('.test-mode').forEach(function (tab) {
+        tab.addEventListener('click', function () {
+            document.querySelectorAll('.test-mode').forEach(function (t) { t.classList.remove('active'); });
+            tab.classList.add('active');
+            var isPaper = tab.getAttribute('data-testmode') === 'paper';
+            var freeCfg = $('testFreeConfig'), paperCfg = $('testPaperConfig'), bp = $('paperBlueprint');
+            if (freeCfg) freeCfg.hidden = isPaper;
+            if (paperCfg) paperCfg.hidden = !isPaper;
+            if (bp) bp.hidden = true;
+            if (!isPaper) renderTestConfig();
+        });
+    });
+    var paperStartBtn = $('paperStartBtn');
+    if (paperStartBtn) paperStartBtn.addEventListener('click', generatePaper);
+
     $('testStartBtn').addEventListener('click', function () {
         var pool = testPool();
         if (!pool.length) { toast('当前学科暂无可测题目，请切换到「科学」或「全部学科」', 'warn'); return; }
         var want = Math.max(1, Math.min(50, parseInt($('testCount').value, 10) || 10));
         var count = Math.min(want, pool.length);
         var picked = pool.slice().sort(function () { return Math.random() - .5; }).slice(0, count);
-        testState = { picked: picked, marks: {}, submitted: false };
+        testState = { picked: picked, marks: {}, submitted: false, paper: null };
+        var bp = $('paperBlueprint'); if (bp) bp.hidden = true;
         renderTestQuestions();
         var area = $('testArea');
         if (area) area.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -412,13 +653,24 @@
 
         var skipped = picked.length - answered;
         var pct = Math.round(correct / answered * 100);
+        // 组卷模式：按题型标准分值计算卷面得分
+        var scoreEarned = 0, scoreFull = 0;
+        if (testState.paper) {
+            var pts = testState.paper.points;
+            picked.forEach(function (q, i) {
+                var p = pts[q.ty] || 0;
+                scoreFull += p;
+                if (marks[i] && marks[i].correct) scoreEarned += p;
+            });
+        }
         var entry = {
             date: new Date().toISOString().slice(0, 10),
             total: answered,
             correct: correct,
             drawn: picked.length,
             subjects: Object.keys(detail),
-            detail: detail
+            detail: detail,
+            paper: testState.paper ? { total: testState.paper.total, earned: scoreEarned, full: scoreFull } : null
         };
         var hist = readTestHistory();
         hist.push(entry);
@@ -426,17 +678,24 @@
         writeTestHistory(hist);
 
         testState.submitted = true;
+        var isPaper = !!testState.paper;
         var summary = $('testSummary');
         if (summary) {
             summary.hidden = false;
-            summary.innerHTML =
-                '<div class="test-score-main"><b>' + correct + '<span>/' + answered + '</span></b><em>' + pct + ' 分</em></div>' +
-                '<div class="test-score-meta">正确率 ' + pct + '% · 本次抽取 ' + picked.length + ' 题' +
-                    (skipped ? ' · ' + skipped + ' 题未作答未计入' : '') + '</div>' +
+            var mainHtml = isPaper
+                ? '<div class="test-score-main"><b>' + scoreEarned + '<span>/' + scoreFull + '</span></b><em>卷面分</em></div>' +
+                  '<div class="test-score-meta">标准卷 · 正确率 ' + pct + '% · 共 ' + picked.length + ' 题' +
+                    (skipped ? ' · ' + skipped + ' 题未作答未计入' : '') + '</div>'
+                : '<div class="test-score-main"><b>' + correct + '<span>/' + answered + '</span></b><em>' + pct + ' 分</em></div>' +
+                  '<div class="test-score-meta">正确率 ' + pct + '% · 本次抽取 ' + picked.length + ' 题' +
+                    (skipped ? ' · ' + skipped + ' 题未作答未计入' : '') + '</div>';
+            summary.innerHTML = mainHtml +
                 '<div class="test-score-actions"><button class="mod-btn primary" type="button" data-goto-score="1">查看六维能力图谱</button></div>';
             summary.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }
-        toast('测试已记录：' + correct + '/' + answered + ' 正确（' + pct + ' 分）', 'success', 3600);
+        toast(isPaper
+            ? ('组卷成绩：' + scoreEarned + '/' + scoreFull + ' 分（正确率 ' + pct + '%）')
+            : ('测试已记录：' + correct + '/' + answered + ' 正确（' + pct + ' 分）'), 'success', 3600);
     }
     // 成绩条 → 能力图谱
     document.addEventListener('click', function (e) {
@@ -472,14 +731,97 @@
         ['作文仿写三篇.docx', '作文'],
         ['努力自有千钧重_优化版.docx', '励志']
     ];
-    var MATERIAL_GROUPS = ['综合题库', '专项突破', '同步讲义', '试卷与笔记', '作文与励志', '其他资料'];
+    var MATERIAL_GROUPS = ['综合题库', '专项突破', '英语专项', '英语试卷', '英语听力', '英语课件',
+        '语文资料', '科学资源', '同步讲义', '试卷与笔记', '作文与励志', '其他资料'];
     var materialGroup = 'all';
     var materialQuery = '';
 
+    /* 资料下载：某些本地预览环境只提供网页资源，不提供 docx/pdf 二进制文件。
+     * 统一走这里：先确认文件可访问再触发下载；失败时给出可操作的提示，而不是
+     * 让浏览器下载面板只显示「无法下载 - 没有文件」。 */
+    function triggerDownload(href, name) {
+        var a = document.createElement('a');
+        a.href = href;
+        a.setAttribute('download', name);
+        a.style.display = 'none';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+    }
+    function materialPath(it) {
+        return it.path || it.name;
+    }
+    // 子目录里的资料用「路径分段编码」，避免中文/空格/括号在部分服务器上 404
+    function materialHref(it) {
+        return 'static/download/' + materialPath(it).split('/').map(encodeURIComponent).join('/');
+    }
+    // 子目录资料在列表里显示一行「所属目录」，避免同名文件（听力.mp3 等）无法区分
+    var MATERIAL_DIR_PREFIX = ['英语/试题', '英语/听力/试卷音频', '英语/听力/单词音频', '英语/听力/作业本',
+        '英语/词汇', '英语/课件/教用PPT', '英语/课件/教用Word', '语文', '科学/课件', '科学/图片',
+        '科学/知识小测', '其他/字体包'];
+    function dirContext(it) {
+        var d = it.dir || '';
+        if (!d) return '';
+        for (var i = 0; i < MATERIAL_DIR_PREFIX.length; i++) {
+            var p = MATERIAL_DIR_PREFIX[i];
+            if (d === p) return '';
+            if (d.indexOf(p + '/') === 0) return d.slice(p.length + 1).split('/').join(' · ');
+        }
+        return d.split('/').join(' · ');
+    }
+    function localFilePath(it) {
+        if (location.protocol !== 'file:') return '';
+        var dir = decodeURIComponent(location.pathname || '').replace(/\/[^/]*$/, '');
+        return (dir ? dir + '/' : '/') + 'static/download/' + materialPath(it);
+    }
+    function downloadFallback(it, reason) {
+        var name = it.name || materialPath(it);
+        var local = localFilePath(it);
+        var msg = '当前预览环境没有提供这个文件（' + (reason || '资源不可访问') + '）。';
+        if (local) msg += '\n本地位置：' + local + '\n可在资源管理器中打开，或部署到 GitHub Pages 后下载。';
+        else msg += '\n请确认 static/download/' + materialPath(it) + ' 已随站点一起部署。';
+        if (typeof global.zkChoose === 'function') {
+            var opts = [{ label: '知道了', value: 'close' }];
+            if (local) opts.unshift({ label: '复制本地路径', value: 'copy', primary: true });
+            global.zkChoose('无法下载：' + name, msg, opts).then(function (v) {
+                if (v === 'copy' && navigator.clipboard && navigator.clipboard.writeText) {
+                    navigator.clipboard.writeText(local).then(function () {
+                        if (global.zkToast) global.zkToast('本地路径已复制', 'success');
+                    }, function () {
+                        if (global.zkToast) global.zkToast('复制失败，请手动选择路径文字', 'warn');
+                    });
+                }
+            });
+        } else if (global.zkToast) {
+            global.zkToast(msg, 'warn', 6000);
+        }
+    }
+    function zkDownload(it) {
+        var href = materialHref(it);
+        var name = it.name || materialPath(it);
+        if (location.protocol === 'file:' || !window.fetch) {
+            triggerDownload(href, name);
+            return;
+        }
+        fetch(href, { method: 'HEAD', cache: 'no-store' }).then(function (r) {
+            var ct = r.headers.get('content-type') || '';
+            if (!r.ok) throw new Error('HTTP ' + r.status);
+            if (/text\/html/i.test(ct)) throw new Error('返回网页而非文件');
+            triggerDownload(href, name);
+        }).catch(function (e) {
+            downloadFallback(it, e && e.message ? e.message : '网络错误');
+        });
+    }
+
+    var materialByPath = {};
     function allMaterials() {
-        // 清单由 tools/build_materials_manifest.py 扫描 static/download 自动生成
-        if (Array.isArray(global.ZK_MATERIALS) && global.ZK_MATERIALS.length) return global.ZK_MATERIALS;
-        return DOWNLOADS.map(function (d) { return { name: d[0], group: '其他资料', category: d[1], size: 0 }; });
+        // 清单由 tools/build_materials_manifest.py 递归扫描 static/download 自动生成
+        if (Array.isArray(global.ZK_MATERIALS) && global.ZK_MATERIALS.length) {
+            materialByPath = {};
+            global.ZK_MATERIALS.forEach(function (it) { materialByPath[it.path || it.name] = it; });
+            return global.ZK_MATERIALS;
+        }
+        return DOWNLOADS.map(function (d) { return { name: d[0], path: d[0], group: '其他资料', category: d[1], size: 0 }; });
     }
     function formatSize(bytes) {
         if (!bytes) return '';
@@ -493,6 +835,17 @@
     function renderDownloads() {
         var host = $('downloadList');
         if (!host) return;
+        // 事件只绑定一次；列表重建后仍有效
+        if (!host.dataset.downloadBound) {
+            host.dataset.downloadBound = '1';
+            host.addEventListener('click', function (e) {
+                var a = e.target.closest && e.target.closest('a.download-item');
+                if (!a) return;
+                e.preventDefault();
+                var it = materialByPath[a.getAttribute('data-path')];
+                if (it) zkDownload(it);
+            });
+        }
         var list = allMaterials();
 
         // 搜索框只绑定一次
@@ -529,7 +882,7 @@
         var kws = materialQuery.split(/\s+/).filter(Boolean);
         var filtered = list.filter(function (it) {
             if (materialGroup !== 'all' && it.group !== materialGroup) return false;
-            var text = normalizeName(it.name) + ' ' + normalizeName(it.category);
+            var text = normalizeName(it.name) + ' ' + normalizeName(it.category) + ' ' + normalizeName(it.dir);
             return kws.every(function (k) { return text.indexOf(k) >= 0; });
         });
 
@@ -554,10 +907,13 @@
             return '<div class="download-group"><h3>' + escapeHtml(cat) + '<small>' + byCat[cat].length + ' 份</small></h3>' +
                 '<div class="download-items">' + byCat[cat].map(function (it) {
                     // 相对路径 + download 属性：点击直接下载，无跳转无中间页
-                    var href = 'static/download/' + encodeURIComponent(it.name);
-                    return '<a class="download-item" href="' + href + '" download="' + escapeHtml(it.name) + '" title="' + escapeHtml(it.name) + '">' +
+                    var path = materialPath(it);
+                    var ctx = dirContext(it);
+                    return '<a class="download-item" href="' + materialHref(it) + '" data-path="' + escapeHtml(path) +
+                        '" download="' + escapeHtml(it.name) + '" title="' + escapeHtml(path) + '">' +
                         '<svg class="ui-icon" aria-hidden="true"><use href="#i-download"></use></svg>' +
-                        '<span class="dl-name">' + escapeHtml(it.name) + '</span>' +
+                        '<span class="dl-main"><span class="dl-name">' + escapeHtml(it.name) + '</span>' +
+                        (ctx ? '<span class="dl-ctx">' + escapeHtml(ctx) + '</span>' : '') + '</span>' +
                         '<span class="dl-size">' + escapeHtml(formatSize(it.size) || it.group) + '</span></a>';
                 }).join('') + '</div></div>';
         }).join('');

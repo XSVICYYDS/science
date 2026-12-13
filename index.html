@@ -4,10 +4,16 @@
 <meta charset="UTF-8">
 <meta http-equiv="X-UA-Compatible" content="IE=edge">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<link rel="icon" type="image/png" sizes="64x64" href="favicon.png">
 <title>中考复习 · 初中化学 · 初中物理 · 初中生物</title>
-
-<link rel="stylesheet" href="assets/vendor/katex/katex.min.css">
+<!-- 站点图标：紫色圆角「中」字（assets/icons，由 tools/make_icons.py 生成） -->
+<link rel="icon" href="assets/icons/favicon.ico" sizes="any">
+<link rel="icon" type="image/png" sizes="16x16" href="assets/icons/favicon-16.png">
+<link rel="icon" type="image/png" sizes="32x32" href="assets/icons/favicon-32.png">
+<link rel="icon" type="image/png" sizes="96x96" href="assets/icons/favicon-96.png">
+<link rel="apple-touch-icon" sizes="180x180" href="assets/icons/apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<meta name="theme-color" content="#4f46e5">
+<!-- 题库（3.5 MB）、公式引擎及其样式均不入首屏关键路径：由 app.js 按需加载 -->
 <link rel="stylesheet" href="assets/css/ui-feedback.css">
 <link rel="stylesheet" href="assets/css/style.css">
 <link rel="stylesheet" href="assets/css/modules.css">
@@ -133,20 +139,43 @@
     <div class="mod-list" id="reviewList"></div>
 </section>
 <section class="mod-view" id="view-test" data-view="test">
-    <div class="mod-head"><h2>测试</h2><p>按学科抽取题目进行限时训练</p></div>
+    <div class="mod-head"><h2>测试</h2><p>自由抽题训练，或使用智能组卷生成标准考卷</p></div>
     <div class="test-panel" id="testPanel">
-        <div class="test-config">
+        <div class="test-mode-tabs" id="testModeTabs">
+            <button class="test-mode active" data-testmode="free" type="button">自由抽题</button>
+            <button class="test-mode" data-testmode="paper" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-grid"></use></svg> 智能组卷</button>
+        </div>
+        <div class="test-config" id="testFreeConfig">
             <label>题量 <input type="number" id="testCount" min="1" max="50" value="10"></label>
             <button class="mod-btn primary" id="testStartBtn" type="button">开始测试</button>
             <span class="test-tip" id="testTip"></span>
         </div>
+        <div class="test-config paper-config" id="testPaperConfig" hidden>
+            <label>卷面分值
+                <select id="paperTotal">
+                    <option value="100">100 分</option>
+                    <option value="120">120 分</option>
+                    <option value="160" selected>160 分（标准卷）</option>
+                </select>
+            </label>
+            <label>难度倾向
+                <select id="paperBias">
+                    <option value="balanced" selected>均衡（易中难搭配）</option>
+                    <option value="easy">偏基础</option>
+                    <option value="hard">偏提高</option>
+                </select>
+            </label>
+            <button class="mod-btn primary" id="paperStartBtn" type="button"><svg class="ui-icon" aria-hidden="true"><use href="#i-grid"></use></svg> 生成试卷</button>
+            <span class="test-tip" id="paperTip"></span>
+        </div>
+        <div class="paper-blueprint" id="paperBlueprint" hidden></div>
         <div id="testArea"></div>
     </div>
 </section>
 
 <!-- ===== 资料：下载入口 ===== -->
 <section class="mod-view" id="view-material" data-view="material">
-    <div class="mod-head"><h2>复习资料下载</h2><p>93 份成套题库、专项突破与同步讲义，点击文件名直接下载；资源使用相对路径，适配 GitHub Pages。</p></div>
+    <div class="mod-head"><h2>复习资料下载</h2><p>成套题库、专项突破、英语试卷与听力、教学课件、同步讲义，按分类筛选或搜索关键词，点击文件名直接下载；资源使用相对路径，适配 GitHub Pages。</p></div>
     <div class="download-toolbar">
         <input type="search" id="materialSearch" placeholder="搜索资料名称（支持空格多关键词）…" autocomplete="off" aria-label="搜索资料">
         <span class="download-count" id="downloadCount"></span>
@@ -425,9 +454,6 @@
 
 <script defer src="assets/js/icons.js"></script>
 <script defer src="assets/js/ui-feedback.js"></script>
-<script defer src="assets/vendor/katex/katex.min.js"></script>
-<script defer src="assets/vendor/katex/auto-render.min.js"></script>
-<script defer src="assets/data/questions.js"></script>
 <script defer src="assets/data/materials.js"></script>
 <script defer src="assets/js/app.js"></script>
 <script defer src="assets/js/modules.js"></script>

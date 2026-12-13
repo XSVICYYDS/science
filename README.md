@@ -16,9 +16,13 @@
 .
 ├── index.html              页面骨架（12 KB）
 ├── .nojekyll               GitHub Pages 配置
+├── site.webmanifest        PWA 清单（图标 / 主题色 / 启动页）
 ├── assets/
 │   ├── css/style.css       全部样式（41 KB）
-│   ├── js/app.js           全部逻辑与结构化数据（3.9 MB）
+│   ├── js/app.js           页面逻辑与知识点数据
+│   ├── data/questions.js   题库（2061 题，按需加载）
+│   ├── data/materials.js   资料清单（自动生成）
+│   ├── icons/              站点图标（ico / png / apple-touch / PWA）
 │   └── images/
 │       ├── questions/      题目配图（WebP，去重）
 │       ├── content/        知识点配图（WebP）
@@ -28,11 +32,30 @@
 
 ## 优化说明
 
-- 原单文件 51.1 MB → 优化后约 14 MB（减少约 72%）
-- 1375 处 base64 图片提取为 1360 个独立 WebP 文件（去重 13 个重复图片）
+- 代码与图片资源约 15 MB
+- 1375 处 base64 图片提取为独立 WebP 文件（去重 13 个重复图片）
 - 所有图片使用 `loading="lazy"` 懒加载
 - CSS / JS 独立文件，浏览器可长期缓存
 - 页面内容与交互功能与原单文件版本完全一致
+- 含 405 份可下载资料后站点总计约 1.6 GB（含 67 个教学课件、48 段听力音频）
+  - ⚠️ 已超过 GitHub Pages「发布站点 1 GB」的限制，部署前请先看 `DEPLOYMENT.md` 的「体积超限处理」
+  - 单个文件最大 74.8 MB（`作业本听力.zip`），低于 GitHub 100 MB 单文件上限
+
+## 资料与题库更新
+
+资料源目录更新后，在项目根目录依次运行：
+
+```bash
+D:\python\python.exe tools/sync_materials.py --clean-duplicates
+D:\python\python.exe tools/import_extra.py
+D:\python\python.exe tools/build_materials_manifest.py
+D:\python\python.exe tools/update_question_images.py --old-dir "<旧版本备份目录>" --new-dir "C:\Users\XS\Desktop\中考复习资料"
+```
+
+- `sync_materials.py` 只同步资料源**顶层**的 `.docx/.pdf`，自动备份被覆盖的旧版本，跳过与原件相同的「副本」。
+- `import_extra.py` 导入 `中考复习资料\新建文件夹` 下的**嵌套**资料（英语试卷/听力/课件、科学课件/图片），保留目录层级并映射到 `static/download/英语|科学|其他` 下，按 MD5 自动跳过重复文件。
+- `build_materials_manifest.py` 递归扫描 `static/download/`（含子目录），重建 `assets/data/materials.js`，资料页分类与数量自动更新。
+- `update_question_images.py` 仅在文档正文未变、插图更新时使用；按原图 MD5 覆盖 WebP，不改题库编码。
 
 ## 独立白板模块
 

@@ -113,8 +113,46 @@
         });
     }
 
+    /* 富文本内容弹窗：用于知识点详情等较长内容的查看
+     * html 可为 HTML 字符串或 DOM 节点；返回 close 函数 */
+    function panel(title, html, opts) {
+        opts = opts || {};
+        var mask = document.createElement('div');
+        mask.className = 'zk-panel-mask';
+        mask.innerHTML = '<div class="zk-panel" role="dialog" aria-modal="true">' +
+            '<div class="zk-panel-head"><h3 class="zk-panel-title"></h3>' +
+            '<button type="button" class="zk-panel-close" aria-label="关闭">×</button></div>' +
+            '<div class="zk-panel-body"></div>' +
+            '<div class="zk-panel-foot"><span class="zk-panel-tip"></span>' +
+            '<button type="button" class="zk-modal-btn primary" data-act="close">关闭</button></div></div>';
+        document.body.appendChild(mask);
+        mask.setAttribute('aria-label', title || '详情');
+        mask.querySelector('.zk-panel-title').textContent = title || '详情';
+        var body = mask.querySelector('.zk-panel-body');
+        if (typeof html === 'string') body.innerHTML = html;
+        else if (html && html.nodeType) body.appendChild(html);
+        mask.querySelector('.zk-panel-tip').textContent = opts.tip || '';
+
+        function onKey(e) { if (e.key === 'Escape') close(); }
+        function close() {
+            document.removeEventListener('keydown', onKey);
+            mask.classList.remove('show');
+            setTimeout(function () { if (mask.parentNode) mask.parentNode.removeChild(mask); }, 220);
+        }
+        mask.querySelector('.zk-panel-close').addEventListener('click', close);
+        mask.querySelector('[data-act="close"]').addEventListener('click', close);
+        mask.addEventListener('click', function (e) { if (e.target === mask) close(); });
+        document.addEventListener('keydown', onKey);
+        requestAnimationFrame(function () {
+            mask.classList.add('show');
+            mask.querySelector('.zk-panel-close').focus();
+        });
+        return close;
+    }
+
     global.zkToast = toast;
     global.zkSetItem = setItem;
     global.zkConfirm = confirmBox;
     global.zkChoose = chooseBox;
+    global.zkPanel = panel;
 })(window);
